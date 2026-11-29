@@ -73,3 +73,19 @@ int wal_replay(tsdb_io *io, int fd, wal_record_cb cb, void *arg, uint64_t *valid
     *valid_end = off;
     return rc;
 }
+
+int wal_recover(tsdb_io *io, const char *path, wal_record_cb cb, void *arg, wal_t *w,
+                uint64_t *dropped) {
+    if (wal_open(io, path, w) != 0) return -1;
+    uint64_t end;
+    if (wal_replay(io, w->fd, cb, arg, &end) != 0) goto fail;
+    *dropped = w->size - end;
+    if (end < w->size) {
+        if (io->truncate(io, w->fd, end) != 0 || io->sync(io, w->fd) != 0) goto fail;
+        w->size = end;
+    }
+    return 0;
+fail:
+    wal_close(w);
+    return -1;
+}

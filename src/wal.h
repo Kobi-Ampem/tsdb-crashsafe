@@ -37,4 +37,10 @@ typedef int (*wal_record_cb)(uint8_t type, const uint8_t *payload, uint32_t len,
  * record. Returns -1 only on I/O errors or if cb fails. */
 int wal_replay(tsdb_io *io, int fd, wal_record_cb cb, void *arg, uint64_t *valid_end);
 
+/* Open an existing log after a crash: replay every intact record through cb, then truncate
+ * the file at the first damaged record (a torn tail from a power cut) and sync, so new records
+ * follow good ones. *dropped is the number of bytes cut off. Leaves w open for appending. */
+int wal_recover(tsdb_io *io, const char *path, wal_record_cb cb, void *arg, wal_t *w,
+                uint64_t *dropped);
+
 #endif
