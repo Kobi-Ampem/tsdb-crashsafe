@@ -196,7 +196,7 @@ static int f_sync(tsdb_io *io, int fd) {
     if (!n || tick(fs) != 0) return -1;
     uint8_t *copy = malloc(n->len ? n->len : 1);
     if (!copy) return -1;
-    memcpy(copy, n->data, n->len);
+    if (n->len) memcpy(copy, n->data, n->len);  /* data is NULL for a never-written file */
     free(n->synced);
     n->synced = copy;
     n->synced_len = n->len;
@@ -320,7 +320,7 @@ static uint64_t surviving_content(const inode_t *n, uint64_t *rng, uint8_t **out
     }
     *out = malloc(len ? len : 1);
     if (!*out) return 0;
-    memcpy(*out, src, len);
+    if (len) memcpy(*out, src, len);
     if (zeros) memset(*out + n->synced_len, 0, len - n->synced_len);
     return len;
 }

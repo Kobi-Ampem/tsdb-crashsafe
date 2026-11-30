@@ -108,6 +108,12 @@ int main(void) {
     }
     CHECK(odd == 0);
 
+    /* Syncing a file that was never written is fine (and survives as an empty file). */
+    CHECK(io->open(io, "/db/empty", 1, &fd) == 0);
+    CHECK(io->sync(io, fd) == 0);
+    CHECK(io->sync_dir(io, "/db") == 0);
+    CHECK(survived(fs, "empty", 1, NULL) == 0);
+
     /* Power cut: the n-th mutating operation and everything after it fail. */
     faultfs_free(fs);
     fs = faultfs_new();
