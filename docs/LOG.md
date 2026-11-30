@@ -16,3 +16,17 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
   file.
 - **Lesson.** Run test infrastructure under the sanitizers too; a bug in the simulator would
   quietly weaken every crash test built on it.
+
+## 24 Nov 2026: the crash harness had a blind spot (found by planting a bug)
+
+- **Symptom.** To prove the crash trials can fail, the harness can plant known durability bugs
+  by wrapping faultfs. Skipping file syncs was caught in 284 of 300 trials and skipping directory
+  syncs in 145, but leaving a torn WAL tail in place (not truncating it on recovery) was caught
+  in 0 of 300.
+- **Root cause.** That bug is real: new records are appended after the damaged tail, and the
+  next recovery stops at the damage and loses them. The harness wrote one point after recovery
+  and reopened, but never checked that the point was still there.
+- **Fix.** After the reopen, the harness queries the point written after recovery. The planted
+  bug is now caught in 130 of 300 trials, exactly the trials that had a torn tail to leave.
+- **Lesson.** A test suite that never fails proves little; plant the bugs it is meant to catch
+  and see whether it does.
