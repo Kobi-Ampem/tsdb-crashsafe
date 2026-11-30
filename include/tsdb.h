@@ -47,6 +47,11 @@ int tsdb_series(tsdb_t *db, const char *name, uint32_t *id);
 int tsdb_write(tsdb_t *db, uint32_t id, int64_t ts_ms, double value);
 int tsdb_sync(tsdb_t *db);
 
+/* Calls cb(ts, value, ctx) for each point of the series with from_ms <= ts <= to_ms, in
+ * timestamp order. If cb returns non-zero the query stops early and returns that value. */
+int tsdb_query(tsdb_t *db, uint32_t id, int64_t from_ms, int64_t to_ms, tsdb_point_cb cb,
+               void *ctx);
+
 /* Syncs and frees everything. Returns the result of the final sync. */
 int tsdb_close(tsdb_t *db);
 
