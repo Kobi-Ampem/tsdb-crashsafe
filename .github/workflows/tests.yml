@@ -1,0 +1,19 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with sanitizers and run every test, including 300 crash trials
+        run: make test CC=${{ matrix.cc }}
+      - name: Optimised build and 2,000 crash trials
+        run: make CC=${{ matrix.cc }} && build/crashtest --trials 2000 --seed 100000
