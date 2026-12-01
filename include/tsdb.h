@@ -28,7 +28,12 @@ struct tsdb_io;
 
 typedef struct {
     tsdb_sync_mode sync_mode;
-    struct tsdb_io *io;  /* NULL for the real filesystem; tests pass a fault-injecting one */
+    struct tsdb_io *io;     /* NULL for the real filesystem; tests pass a fault-injecting one */
+    uint32_t flush_points;  /* points held in memory before writing a segment; 0 = 65536 */
+    uint32_t max_segments;  /* compact automatically when a flush makes more than this; 0 = 8 */
+    int64_t retention_ms;   /* compaction drops points older than the newest one by more than
+                               this; 0 keeps everything. Measured from the data, not the clock,
+                               so a device with a wrong clock cannot delete its own history. */
 } tsdb_options;
 
 typedef struct tsdb tsdb_t;
@@ -51,6 +56,10 @@ int tsdb_sync(tsdb_t *db);
  * timestamp order. If cb returns non-zero the query stops early and returns that value. */
 int tsdb_query(tsdb_t *db, uint32_t id, int64_t from_ms, int64_t to_ms, tsdb_point_cb cb,
                void *ctx);
+
+/* Merges all segments into one, dropping points outside the retention window. Runs
+ * automatically after flushes; callable at any time. */
+int tsdb_compact(tsdb_t *db);
 
 /* Syncs and frees everything. Returns the result of the final sync. */
 int tsdb_close(tsdb_t *db);

@@ -24,14 +24,14 @@ build/libtsdb.a: $(OBJ)
 
 # Each test is linked against every source file, all built with sanitizers.
 build/san/%: tests/%.c $(SRC) $(wildcard include/*.h src/*.h tests/*.h) | build/san
-	$(CC) $(SAN) $(WARN) $(INC) $< $(SRC) -o $@ -lm
+	@$(CC) $(SAN) $(WARN) $(INC) $< $(SRC) -o $@ -lm
 
 # Tools: an optimised build for experiments and a sanitizer build for tests.
 build/%: tools/%.c build/libtsdb.a
 	$(CC) $(CFLAGS) $(WARN) $(INC) $< build/libtsdb.a -o $@ -lm
 
 build/san/%: tools/%.c $(SRC) $(wildcard include/*.h src/*.h) | build/san
-	$(CC) $(SAN) $(WARN) $(INC) $< $(SRC) -o $@ -lm
+	@$(CC) $(SAN) $(WARN) $(INC) $< $(SRC) -o $@ -lm
 
 # A short crash-trial run is part of every test; experiments run many more.
 test: $(TESTBIN) build/san/crashtest

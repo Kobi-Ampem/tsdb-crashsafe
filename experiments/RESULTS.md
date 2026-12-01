@@ -30,3 +30,29 @@ than the acknowledged value"; skip-dir-sync, 965 "acknowledged point missing"; s
   durable: it is the one pending directory change, and faultfs keeps a random prefix of pending
   changes (none or this one), so in about half the trials the whole log file is gone.
 - About 6 ms per trial, so 10,000 trials take about a minute.
+
+## 2026-11-24: crash trials across flushes to segments
+
+- **Command.** `build/crashtest --trials 2000 --seed 100000`, and with each `--plant`.
+- **Change.** Half the trials now flush to a segment every 50 to 450 points, so power cuts land
+  inside flushes (segment write, rename, new WAL, old WAL deleted) and recovery has to combine
+  segments and WALs. Engine as of "feat(flush)".
+
+| build | trials failed | acknowledged points checked | trials recovered with segments | time |
+|---|---|---|---|---|
+| engine as written | **0 / 2000** | 1,001,305 | 655 | 9.0 s |
+| planted: file syncs do nothing | 1896 / 2000 | | 0 | 1.4 s |
+| planted: directory syncs do nothing | 1137 / 2000 | | 509 | 5.1 s |
+| planted: torn tail not truncated | 779 / 2000 | | 655 | 9.4 s |
+
+Failure reasons: skip-sync, 933 "acknowledged point missing", 284 "older than the acknowledged
+value", 679 "recovery failed to open"; skip-dir-sync, 919 missing and 218 older; skip-truncate,
+779 "write after recovery lost on reopen".
+
+**Reading.**
+- No acknowledged write was lost with power cuts landing anywhere in a flush.
+- With file syncs skipped, a segment can come back torn; the engine then refuses to open
+  (679 trials) instead of serving a damaged file. That is the intended behaviour: a segment is
+  only renamed into place after it is synced, so a damaged one means the disk broke a promise.
+- Skipping directory syncs now fails more often (1,137 against 965 without flushes): renames of
+  segments and the creation of new WALs depend on them too.
