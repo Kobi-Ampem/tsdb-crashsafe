@@ -45,7 +45,7 @@ typedef struct {
 } model_t;
 
 typedef struct {
-    uint64_t trials, failures, acked_points, torn_tails, crash_in_recovery;
+    uint64_t trials, failures, acked_points, torn_tails, with_segments;
 } stats_t;
 
 /* Planted bugs: an I/O table that forwards to faultfs except for one operation. */
@@ -105,6 +105,8 @@ static int workload(uint64_t seed, tsdb_io *io, faultfs *fs, model_t *m, const c
     uint64_t r = seed * 0x9E3779B97F4A7C15ull + 1;
     tsdb_options opt = {.sync_mode = rng_next(&r) % 4 == 0 ? TSDB_SYNC_EVERY_WRITE : TSDB_SYNC_MANUAL,
                         .io = io};
+    /* Half the trials flush to segments often, so power cuts land inside flushes too. */
+    if (rng_next(&r) % 2) opt.flush_points = 50 + (uint32_t)(rng_next(&r) % 400);
     int steps = 200 + (int)(rng_next(&r) % 1800);
     uint32_t ids[NSERIES] = {0};
     int64_t t[NSERIES] = {0};
@@ -214,6 +216,7 @@ static int trial(uint64_t seed, const char *out, stats_t *st, int verbose) {
     tsdb_t *db = tsdb_open(out, &ropt);
     if (!db) { why = "recovery failed to open"; goto bug; }
     if (db->recovered_dropped) st->torn_tails++;
+    if (db->nsegs) st->with_segments++;
     static uint8_t found[TS_SPAN];
     for (int s = 0; s < NSERIES; s++) {
         uint32_t id;
@@ -280,7 +283,8 @@ int main(int argc, char **argv) {
     rmdir(out);
     if (plant) printf("planted bug: %s\n", plant);
     printf("crashtest: %" PRIu64 " trials from seed %" PRIu64 ", %" PRIu64 " failed; %" PRIu64
-           " acknowledged points checked; torn WAL tail cut in %" PRIu64 " trials\n",
-           st.trials, seed0, st.failures, st.acked_points, st.torn_tails);
+           " acknowledged points checked; torn WAL tail cut in %" PRIu64 " trials; segments recovered in %"
+           PRIu64 "\n",
+           st.trials, seed0, st.failures, st.acked_points, st.torn_tails, st.with_segments);
     return st.failures != 0;
 }
