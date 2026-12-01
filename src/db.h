@@ -33,6 +33,11 @@ struct tsdb {
  * generation and deletes the old WAL. Called when mem_points reaches the flush limit. */
 int db_flush(tsdb_t *db);
 
+/* Points of one series in [from, to] with duplicates resolved (newest write wins), sorted by
+ * timestamp; from segments only, or segments and memory. Caller frees *out. */
+int db_collect(tsdb_t *db, uint32_t id, int64_t from, int64_t to, int with_memory,
+               tsdb_point **out, size_t *n);
+
 /* "<dir>/wal-<gen>.log" and "<dir>/seg-<lo>-<hi>.tsd". */
 int wal_file_name(char *buf, size_t cap, uint64_t gen);
 int seg_file_name(char *buf, size_t cap, uint64_t lo, uint64_t hi);

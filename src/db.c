@@ -8,6 +8,7 @@
 
 #define POINT_PAYLOAD 20  /* u32 series id, i64 timestamp, f64 value */
 #define DEFAULT_FLUSH_POINTS 65536
+#define DEFAULT_MAX_SEGMENTS 8
 
 int db_path(const tsdb_t *db, char *buf, size_t cap, const char *name) {
     int n = snprintf(buf, cap, "%s/%s", db->dir, name);
@@ -233,6 +234,7 @@ tsdb_t *tsdb_open(const char *dir, const tsdb_options *opt) {
     if (!db) return NULL;
     if (opt) db->opt = *opt;
     if (db->opt.flush_points == 0) db->opt.flush_points = DEFAULT_FLUSH_POINTS;
+    if (db->opt.max_segments == 0) db->opt.max_segments = DEFAULT_MAX_SEGMENTS;
     db->io = db->opt.io ? db->opt.io : tsdb_io_posix();
     db->dir = strdup(dir);
     if (!db->dir || db->io->mkdir(db->io, dir) != 0 || recover(db) != 0) {
@@ -284,7 +286,7 @@ int db_flush(tsdb_t *db) {
 
     for (uint32_t i = 0; i < db->nseries; i++) memtable_free(&db->series[i].mem);
     db->mem_points = 0;
-    return TSDB_OK;
+    return db->nsegs > db->opt.max_segments ? tsdb_compact(db) : TSDB_OK;
 }
 
 int tsdb_series(tsdb_t *db, const char *name, uint32_t *id) {
