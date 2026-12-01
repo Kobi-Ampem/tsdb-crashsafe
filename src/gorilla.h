@@ -15,4 +15,11 @@
 void gorilla_put_ts(bitwriter *w, const int64_t *ts, size_t n);
 int gorilla_get_ts(bitreader *r, int64_t *ts, size_t n);
 
+/* Values: each double is XORed with the previous one. An identical value costs 1 bit. Other
+ * values store only the run of bits that differ: reusing the previous run's position (2 bits
+ * plus the run) when it fits, else 5 bits of leading zeros, 6 bits of run length and the run.
+ * Bit-exact for every double, NaN payloads and -0.0 included. */
+void gorilla_put_values(bitwriter *w, const double *v, size_t n);
+int gorilla_get_values(bitreader *r, double *v, size_t n);
+
 #endif
