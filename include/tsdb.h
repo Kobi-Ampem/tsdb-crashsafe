@@ -28,7 +28,8 @@ struct tsdb_io;
 
 typedef struct {
     tsdb_sync_mode sync_mode;
-    struct tsdb_io *io;  /* NULL for the real filesystem; tests pass a fault-injecting one */
+    struct tsdb_io *io;     /* NULL for the real filesystem; tests pass a fault-injecting one */
+    uint32_t flush_points;  /* points held in memory before writing a segment; 0 = 65536 */
 } tsdb_options;
 
 typedef struct tsdb tsdb_t;
