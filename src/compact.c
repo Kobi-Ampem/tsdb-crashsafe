@@ -9,9 +9,28 @@
  * A power cut before 1 completes leaves the old segments (and maybe a .tmp, removed on open).
  * A cut during 2 leaves the merged segment plus some old ones, which recovery deletes because
  * the merged segment's generation range covers theirs. */
+/* Newest timestamp anywhere in the database, for the retention cutoff. */
+static int64_t newest_ts(const tsdb_t *db) {
+    int64_t newest = INT64_MIN;
+    for (uint32_t i = 0; i < db->nsegs; i++)
+        for (uint32_t b = 0; b < db->segs[i].nblocks; b++)
+            if (db->segs[i].blocks[b].max_ts > newest) newest = db->segs[i].blocks[b].max_ts;
+    for (uint32_t i = 0; i < db->nseries; i++) {
+        const memtable *m = &db->series[i].mem;
+        if (m->len && m->pts[m->len - 1].ts > newest) newest = m->pts[m->len - 1].ts;
+    }
+    return newest;
+}
+
 int tsdb_compact(tsdb_t *db) {
     if (db->failed) return TSDB_EFAILED;
-    if (db->nsegs < 2) return TSDB_OK;
+    /* One segment is already compact, unless retention may have something to drop. */
+    if (db->nsegs == 0 || (db->nsegs == 1 && db->opt.retention_ms <= 0)) return TSDB_OK;
+    int64_t keep_from = INT64_MIN;
+    if (db->opt.retention_ms > 0) {
+        int64_t newest = newest_ts(db);
+        keep_from = newest < INT64_MIN + db->opt.retention_ms ? INT64_MIN : newest - db->opt.retention_ms;
+    }
     uint64_t lo = db->segs[0].gen_lo, hi = db->segs[0].gen_hi;
     for (uint32_t i = 1; i < db->nsegs; i++) {
         if (db->segs[i].gen_lo < lo) lo = db->segs[i].gen_lo;
@@ -23,7 +42,7 @@ int tsdb_compact(tsdb_t *db) {
     for (uint32_t id = 1; id <= db->nseries && rc == TSDB_OK; id++) {
         in[id - 1].id = id;
         in[id - 1].name = db->series[id - 1].name;
-        rc = db_collect(db, id, INT64_MIN, INT64_MAX, 0, (tsdb_point **)&in[id - 1].pts, &in[id - 1].n);
+        rc = db_collect(db, id, keep_from, INT64_MAX, 0, (tsdb_point **)&in[id - 1].pts, &in[id - 1].n);
     }
     char name[64], tmp[4096], path[4096];
     if (rc == TSDB_OK) {
