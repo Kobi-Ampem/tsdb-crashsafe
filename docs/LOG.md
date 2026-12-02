@@ -43,3 +43,23 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
 - **Lesson.** When a bug class turns up, search for every instance of the pattern (here, every
   memcpy whose source or destination can be an unallocated buffer), not just the one reported.
   A search after this fix found no others in faultfs.
+
+## 24 Nov 2026: out-of-bounds read on a series record with id 0 (found by fuzzing)
+
+- **Symptom.** The WAL fuzz target, once checksums were skipped in fuzz builds, stopped within
+  5,000 inputs: AddressSanitizer reported a heap-use-after-free read in `replay_record`
+  (`src/db.c:55`) during `tsdb_open`.
+- **Root cause.** The "use after free" was really an out-of-bounds read that happened to land
+  on freed memory. A series record carrying id 0 passed the test `id <= db->nseries`, and the
+  code compared names with `db->series[id - 1]`, which is `db->series[-1]`. The first version
+  of replay rejected id 0, because it required `id == nseries + 1`; the bug came in with the
+  flush commit, when a branch was added for series already known from a segment's name table.
+- **Reachability.** Only a record whose checksum is valid but whose contents are wrong: our
+  writer never produces id 0, and random corruption passes CRC-32C about once in four billion
+  times. Still a memory-safety bug in the code that reads untrusted disk contents.
+- **Fix.** Reject id 0 first. New test `test_wal_bad_records` builds WALs with checksummed but
+  impossible records (id 0, skipped ids, empty names, a known id with a new name, points for
+  unknown series, wrong lengths, unknown types) and checks each makes recovery fail cleanly.
+- **Lesson.** Checksums protect against corruption, not against our own parsing mistakes; to
+  fuzz the code behind them, fuzz builds must skip them. With checksums on, only 42 of 20,000
+  mutated segments even reached the parser.

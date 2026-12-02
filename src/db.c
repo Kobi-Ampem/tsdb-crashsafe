@@ -50,6 +50,7 @@ static int replay_record(uint8_t type, const uint8_t *p, uint32_t len, void *arg
     if (type == WAL_SERIES) {
         if (len < 5 || len - 4 > TSDB_MAX_NAME) return -1;
         uint32_t id = get_u32(p);
+        if (id == 0) return -1;
         if (id <= db->nseries) {  /* already known from a segment's name table */
             series_t *s = &db->series[id - 1];
             return (strlen(s->name) == len - 4 && memcmp(s->name, p + 4, len - 4) == 0) ? 0 : -1;
