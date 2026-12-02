@@ -17,3 +17,19 @@ jobs:
         run: make test CC=${{ matrix.cc }}
       - name: Optimised build and 2,000 crash trials
         run: make CC=${{ matrix.cc }} && build/crashtest --trials 2000 --seed 100000
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build libFuzzer targets and seed corpora
+        run: |
+          make libfuzzer CC=clang
+          make build/san/fuzz_wal build/san/fuzz_segment CC=clang
+          mkdir -p fuzz/corpus-wal fuzz/corpus-segment
+          build/san/fuzz_wal --write-seeds fuzz/corpus-wal
+          build/san/fuzz_segment --write-seeds fuzz/corpus-segment
+      - name: Fuzz each target for 2 minutes
+        run: |
+          build/libfuzzer/fuzz_wal fuzz/corpus-wal -max_total_time=120 -print_final_stats=1
+          build/libfuzzer/fuzz_segment fuzz/corpus-segment -max_total_time=120 -print_final_stats=1

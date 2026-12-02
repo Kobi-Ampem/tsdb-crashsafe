@@ -50,6 +50,7 @@ static int replay_record(uint8_t type, const uint8_t *p, uint32_t len, void *arg
     if (type == WAL_SERIES) {
         if (len < 5 || len - 4 > TSDB_MAX_NAME) return -1;
         uint32_t id = get_u32(p);
+        if (id == 0) return -1;
         if (id <= db->nseries) {  /* already known from a segment's name table */
             series_t *s = &db->series[id - 1];
             return (strlen(s->name) == len - 4 && memcmp(s->name, p + 4, len - 4) == 0) ? 0 : -1;
@@ -158,6 +159,7 @@ static int recover(tsdb_t *db) {
     /* Temporary files are half-written segments from before a crash. */
     for (uint32_t i = 0; i < l.ntmps; i++) {
         if (unlink_name(db, l.tmps[i]) != 0) goto out;
+        db->recovered_tmps++;
         changed = 1;
     }
 
@@ -177,6 +179,7 @@ static int recover(tsdb_t *db) {
         if (seg_file_name(name, sizeof name, l.segs[i][0], l.segs[i][1]) != 0) goto out;
         if (covered) {
             if (unlink_name(db, name) != 0) goto out;
+            db->recovered_covered++;
             changed = 1;
             continue;
         }

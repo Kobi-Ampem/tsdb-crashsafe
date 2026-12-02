@@ -24,6 +24,8 @@ struct tsdb {
     uint32_t nseries, cap_series;
     int failed;        /* set by any I/O error; the database then refuses writes */
     uint64_t recovered_dropped;  /* bytes of torn WAL tail cut off when opening */
+    uint32_t recovered_tmps;     /* half-written segment files removed when opening */
+    uint32_t recovered_covered;  /* segments removed because a compacted one covers them */
     uint64_t mem_points;         /* points in all memtables */
     segment_t *segs;             /* open segments, oldest generation first */
     uint32_t nsegs;

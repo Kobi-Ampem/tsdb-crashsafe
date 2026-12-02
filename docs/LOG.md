@@ -30,3 +30,47 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
   bug is now caught in 130 of 300 trials, exactly the trials that had a torn tail to leave.
 - **Lesson.** A test suite that never fails proves little; plant the bugs it is meant to catch
   and see whether it does.
+
+## 24 Nov 2026: faultfs passed a null pointer to memcpy again (found by the fuzz driver)
+
+- **Symptom.** The first run of the fuzz driver stopped at once under UndefinedBehaviorSanitizer:
+  `src/faultfs.c:180: runtime error: null pointer passed as argument 1`.
+- **Root cause.** The same mistake as the earlier faultfs fix, in a third place: appending zero
+  bytes to a file that had never been written called `memcpy(NULL + 0, buf, 0)`. The earlier
+  fix covered sync and the surviving-content copy but not append. The fuzz driver writes its
+  input into faultfs as a file, and one of its first inputs was empty.
+- **Fix.** Append returns early for zero bytes; the empty-file test now appends zero bytes too.
+- **Lesson.** When a bug class turns up, search for every instance of the pattern (here, every
+  memcpy whose source or destination can be an unallocated buffer), not just the one reported.
+  A search after this fix found no others in faultfs.
+
+## 24 Nov 2026: out-of-bounds read on a series record with id 0 (found by fuzzing)
+
+- **Symptom.** The WAL fuzz target, once checksums were skipped in fuzz builds, stopped within
+  5,000 inputs: AddressSanitizer reported a heap-use-after-free read in `replay_record`
+  (`src/db.c:55`) during `tsdb_open`.
+- **Root cause.** The "use after free" was really an out-of-bounds read that happened to land
+  on freed memory. A series record carrying id 0 passed the test `id <= db->nseries`, and the
+  code compared names with `db->series[id - 1]`, which is `db->series[-1]`. The first version
+  of replay rejected id 0, because it required `id == nseries + 1`; the bug came in with the
+  flush commit, when a branch was added for series already known from a segment's name table.
+- **Reachability.** Only a record whose checksum is valid but whose contents are wrong: our
+  writer never produces id 0, and random corruption passes CRC-32C about once in four billion
+  times. Still a memory-safety bug in the code that reads untrusted disk contents.
+- **Fix.** Reject id 0 first. New test `test_wal_bad_records` builds WALs with checksummed but
+  impossible records (id 0, skipped ids, empty names, a known id with a new name, points for
+  unknown series, wrong lengths, unknown types) and checks each makes recovery fail cleanly.
+- **Lesson.** Checksums protect against corruption, not against our own parsing mistakes; to
+  fuzz the code behind them, fuzz builds must skip them. With checksums on, only 42 of 20,000
+  mutated segments even reached the parser.
+
+## 24 Nov 2026: newer clang rejects the segment magic strings
+
+- **Symptom.** Compiling with clang 22 (through the `ziglang` package, since this laptop has
+  only gcc): `initializer-string for character array is too long, array size is 8 but
+  initializer has size 9` in `src/segment.c`, an error under `-Werror`. gcc 13 says nothing.
+- **Root cause.** `static const char HEAD_MAGIC[8] = "TSDBSEG1"` drops the string's terminating
+  NUL. Legal C and intended (only 8 bytes go to disk), but clang 21 and later warn about it.
+- **Fix.** Let the arrays include the NUL (`[]`); the code already copies and compares exactly
+  8 bytes. Checked warning-free with clang 22.
+- **Lesson.** Build with a second, newer compiler before CI does; warnings differ by version.

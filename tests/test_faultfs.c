@@ -110,6 +110,7 @@ int main(void) {
 
     /* Syncing a file that was never written is fine (and survives as an empty file). */
     CHECK(io->open(io, "/db/empty", 1, &fd) == 0);
+    CHECK(io->append(io, fd, "", 0) == 0);
     CHECK(io->sync(io, fd) == 0);
     CHECK(io->sync_dir(io, "/db") == 0);
     CHECK(survived(fs, "empty", 1, NULL) == 0);

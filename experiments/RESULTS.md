@@ -56,3 +56,73 @@ value", 679 "recovery failed to open"; skip-dir-sync, 919 missing and 218 older;
   only renamed into place after it is synced, so a damaged one means the disk broke a promise.
 - Skipping directory syncs now fails more often (1,137 against 965 without flushes): renames of
   segments and the creation of new WALs depend on them too.
+
+## 2026-11-24: crash trials across compaction
+
+- **Commands.** `build/crashtest --trials 2000 --seed 100000` (and with each `--plant`), then
+  `build/crashtest --trials 10000 --seed 1`.
+- **Change.** Flushing trials also compact once they have more than 2 to 4 segments, and the
+  workload calls `tsdb_compact` directly in 0.2% of steps. Recovery now counts what it cleaned
+  up, which shows where the power cuts landed.
+
+| build | trials failed | acknowledged points checked | time |
+|---|---|---|---|
+| engine as written, 2,000 trials | **0 / 2000** | 1,041,117 | 7.4 s |
+| planted: file syncs do nothing | 1891 / 2000 | | 1.4 s |
+| planted: directory syncs do nothing | 1142 / 2000 | | 5.4 s |
+| planted: torn tail not truncated | 766 / 2000 | | 9.2 s |
+| engine as written, 10,000 trials (seed 1) | **0 / 10000** | 5,207,701 | about 40 s |
+
+**Where the 10,000 power cuts landed** (from what recovery found):
+
+| recovery found | trials |
+|---|---|
+| a torn WAL tail, cut off | 3,751 |
+| segments | 3,510 |
+| a compacted (merged) segment | 1,563 |
+| a half-written segment file (cut mid-flush or mid-compaction) | 554 |
+| old segments left behind by a compaction (cut while deleting them) | 105 |
+
+**Reading.** No acknowledged write was lost in 10,000 power cuts, including 554 cuts in the
+middle of writing a segment and 105 between a compaction's merged segment becoming durable and
+its inputs being deleted. The planted bugs are still caught at the same rates as before.
+
+## 2026-11-24: fuzzing the WAL and segment parsers
+
+- **Commands.** `make build/san/fuzz_segment build/san/fuzz_wal`, then
+  `build/san/fuzz_segment --runs N --seed S` and `build/san/fuzz_wal --runs N --seed S`.
+  AddressSanitizer and UndefinedBehaviorSanitizer on. The local driver mutates valid seed files
+  (it is not coverage-guided); CI also runs libFuzzer for 2 minutes per target.
+- **What the targets do.** `fuzz_wal`: arbitrary bytes as the WAL of a database, then open,
+  query, write enough to force a flush, close. `fuzz_segment`: arbitrary bytes as a segment
+  file, then open and decode every block.
+
+**How deep inputs got, segment target** (200,000 inputs each row unless noted):
+
+| driver setting | segments opened | blocks decoded |
+|---|---|---|
+| checksums verified (normal build) | 42 of 20,000 (0.2%) | 40 |
+| checksums skipped in fuzz builds | 405 (0.2%) | 495 |
+| plus half the mutants edit bytes only in place | 2,354 (1.2%) | 1,972 |
+| plus each target mutating only its own seed (the pool had mixed WAL and segment seeds) | 2,034 (1.0%) | 1,695 |
+| plus only mutants that opened are kept to mutate further | 67,276 (33.6%) | 6,990 |
+
+**Findings.**
+- With checksums skipped, the WAL target found an out-of-bounds read within 5,000 inputs: a
+  series record with id 0 read `series[-1]` (docs/LOG.md; fixed before this commit, regression
+  test `test_wal_bad_records`).
+- The driver's own first versions had a double free (a zero-byte `realloc` frees the block and
+  returns NULL in glibc) and leaks, caught by the sanitizers; fixed in the driver.
+
+**Final local runs, after the fix: no crashes.**
+
+| target | seed | inputs | opened | blocks decoded / points recovered | time |
+|---|---|---|---|---|---|
+| segment | 2 | 3,000,000 | 1,028,204 | 73,383 blocks | 19.4 s |
+| segment | 3 | 3,000,000 | 1,023,717 | 68,229 blocks | 18.7 s |
+| WAL | 2 | 400,000 | 342,920 | 1,658,279 points | 95.7 s |
+
+**Reading.** Checksums are good at their job, which is exactly why fuzzing must switch them off:
+with them on, 99.8% of inputs stopped at the first check and the parsers behind it went
+untested. The libFuzzer runs in CI are the stronger test; these local runs are what this laptop
+can do with gcc alone.

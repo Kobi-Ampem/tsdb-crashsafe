@@ -45,7 +45,7 @@ typedef struct {
 } model_t;
 
 typedef struct {
-    uint64_t trials, failures, acked_points, torn_tails, with_segments;
+    uint64_t trials, failures, acked_points, torn_tails, with_segments, compacted, tmp_left, covered_left;
 } stats_t;
 
 /* Planted bugs: an I/O table that forwards to faultfs except for one operation. */
@@ -105,8 +105,12 @@ static int workload(uint64_t seed, tsdb_io *io, faultfs *fs, model_t *m, const c
     uint64_t r = seed * 0x9E3779B97F4A7C15ull + 1;
     tsdb_options opt = {.sync_mode = rng_next(&r) % 4 == 0 ? TSDB_SYNC_EVERY_WRITE : TSDB_SYNC_MANUAL,
                         .io = io};
-    /* Half the trials flush to segments often, so power cuts land inside flushes too. */
-    if (rng_next(&r) % 2) opt.flush_points = 50 + (uint32_t)(rng_next(&r) % 400);
+    /* Half the trials flush to segments often and compact after 2 to 4 segments, so power
+     * cuts land inside flushes and compactions too. */
+    if (rng_next(&r) % 2) {
+        opt.flush_points = 50 + (uint32_t)(rng_next(&r) % 400);
+        opt.max_segments = 2 + (uint32_t)(rng_next(&r) % 3);
+    }
     int steps = 200 + (int)(rng_next(&r) % 1800);
     uint32_t ids[NSERIES] = {0};
     int64_t t[NSERIES] = {0};
@@ -117,6 +121,8 @@ static int workload(uint64_t seed, tsdb_io *io, faultfs *fs, model_t *m, const c
         uint64_t roll = rng_next(&r) % 1000;
         if (roll < 40) {
             if ((rc = tsdb_sync(db)) == TSDB_OK) ack(m);
+        } else if (roll < 42) {
+            rc = tsdb_compact(db);  /* acknowledges nothing by itself */
         } else if (roll < 45) {
             rc = tsdb_close(db);
             db = NULL;
@@ -217,6 +223,13 @@ static int trial(uint64_t seed, const char *out, stats_t *st, int verbose) {
     if (!db) { why = "recovery failed to open"; goto bug; }
     if (db->recovered_dropped) st->torn_tails++;
     if (db->nsegs) st->with_segments++;
+    for (uint32_t i = 0; i < db->nsegs; i++)
+        if (db->segs[i].gen_lo < db->segs[i].gen_hi) {
+            st->compacted++;
+            break;
+        }
+    if (db->recovered_tmps) st->tmp_left++;          /* the power went mid-flush or mid-compaction */
+    if (db->recovered_covered) st->covered_left++;   /* the power went while deleting merged segments */
     static uint8_t found[TS_SPAN];
     for (int s = 0; s < NSERIES; s++) {
         uint32_t id;
@@ -286,5 +299,8 @@ int main(int argc, char **argv) {
            " acknowledged points checked; torn WAL tail cut in %" PRIu64 " trials; segments recovered in %"
            PRIu64 "\n",
            st.trials, seed0, st.failures, st.acked_points, st.torn_tails, st.with_segments);
+    printf("recovery found: a compacted segment in %" PRIu64 " trials, a half-written segment file in %" PRIu64
+           ", segments left behind by a compaction in %" PRIu64 "\n",
+           st.compacted, st.tmp_left, st.covered_left);
     return st.failures != 0;
 }
