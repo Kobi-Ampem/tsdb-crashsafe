@@ -30,3 +30,16 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
   bug is now caught in 130 of 300 trials, exactly the trials that had a torn tail to leave.
 - **Lesson.** A test suite that never fails proves little; plant the bugs it is meant to catch
   and see whether it does.
+
+## 24 Nov 2026: faultfs passed a null pointer to memcpy again (found by the fuzz driver)
+
+- **Symptom.** The first run of the fuzz driver stopped at once under UndefinedBehaviorSanitizer:
+  `src/faultfs.c:180: runtime error: null pointer passed as argument 1`.
+- **Root cause.** The same mistake as the earlier faultfs fix, in a third place: appending zero
+  bytes to a file that had never been written called `memcpy(NULL + 0, buf, 0)`. The earlier
+  fix covered sync and the surviving-content copy but not append. The fuzz driver writes its
+  input into faultfs as a file, and one of its first inputs was empty.
+- **Fix.** Append returns early for zero bytes; the empty-file test now appends zero bytes too.
+- **Lesson.** When a bug class turns up, search for every instance of the pattern (here, every
+  memcpy whose source or destination can be an unallocated buffer), not just the one reported.
+  A search after this fix found no others in faultfs.

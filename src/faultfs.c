@@ -169,6 +169,7 @@ static int f_append(tsdb_io *io, int fd, const void *buf, size_t len) {
     faultfs *fs = FS(io);
     inode_t *n = inode_of(fs, fd);
     if (!n || tick(fs) != 0) return -1;
+    if (len == 0) return 0;  /* nothing to copy, and data may still be NULL */
     if (n->len + len > n->cap) {
         uint64_t cap = n->cap ? n->cap : 4096;
         while (cap < n->len + len) cap *= 2;
