@@ -56,3 +56,33 @@ value", 679 "recovery failed to open"; skip-dir-sync, 919 missing and 218 older;
   only renamed into place after it is synced, so a damaged one means the disk broke a promise.
 - Skipping directory syncs now fails more often (1,137 against 965 without flushes): renames of
   segments and the creation of new WALs depend on them too.
+
+## 2026-11-24: crash trials across compaction
+
+- **Commands.** `build/crashtest --trials 2000 --seed 100000` (and with each `--plant`), then
+  `build/crashtest --trials 10000 --seed 1`.
+- **Change.** Flushing trials also compact once they have more than 2 to 4 segments, and the
+  workload calls `tsdb_compact` directly in 0.2% of steps. Recovery now counts what it cleaned
+  up, which shows where the power cuts landed.
+
+| build | trials failed | acknowledged points checked | time |
+|---|---|---|---|
+| engine as written, 2,000 trials | **0 / 2000** | 1,041,117 | 7.4 s |
+| planted: file syncs do nothing | 1891 / 2000 | | 1.4 s |
+| planted: directory syncs do nothing | 1142 / 2000 | | 5.4 s |
+| planted: torn tail not truncated | 766 / 2000 | | 9.2 s |
+| engine as written, 10,000 trials (seed 1) | **0 / 10000** | 5,207,701 | about 40 s |
+
+**Where the 10,000 power cuts landed** (from what recovery found):
+
+| recovery found | trials |
+|---|---|
+| a torn WAL tail, cut off | 3,751 |
+| segments | 3,510 |
+| a compacted (merged) segment | 1,563 |
+| a half-written segment file (cut mid-flush or mid-compaction) | 554 |
+| old segments left behind by a compaction (cut while deleting them) | 105 |
+
+**Reading.** No acknowledged write was lost in 10,000 power cuts, including 554 cuts in the
+middle of writing a segment and 105 between a compaction's merged segment becoming durable and
+its inputs being deleted. The planted bugs are still caught at the same rates as before.

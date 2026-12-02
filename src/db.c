@@ -158,6 +158,7 @@ static int recover(tsdb_t *db) {
     /* Temporary files are half-written segments from before a crash. */
     for (uint32_t i = 0; i < l.ntmps; i++) {
         if (unlink_name(db, l.tmps[i]) != 0) goto out;
+        db->recovered_tmps++;
         changed = 1;
     }
 
@@ -177,6 +178,7 @@ static int recover(tsdb_t *db) {
         if (seg_file_name(name, sizeof name, l.segs[i][0], l.segs[i][1]) != 0) goto out;
         if (covered) {
             if (unlink_name(db, name) != 0) goto out;
+            db->recovered_covered++;
             changed = 1;
             continue;
         }
