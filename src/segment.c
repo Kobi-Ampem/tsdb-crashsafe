@@ -138,7 +138,7 @@ int segment_open(tsdb_io *io, const char *path, segment_t *s) {
     size_t mlen = (size_t)(end - names_off);
     meta = malloc(mlen ? mlen : 1);
     if (!meta || io->read(io, s->fd, meta, mlen, names_off) != (int64_t)mlen) goto bad;
-    if (crc32c(crc32c(0, header, SEG_HEADER), meta, mlen) != get_u32(footer + 20)) goto bad;
+    if (!CRC_MATCHES(crc32c(crc32c(0, header, SEG_HEADER), meta, mlen), get_u32(footer + 20))) goto bad;
     s->gen_lo = get_u64(header + 16);
     s->gen_hi = get_u64(header + 24);
 
@@ -198,7 +198,7 @@ int segment_read_block(segment_t *s, uint32_t i, int64_t *ts, double *v) {
     if (!data) return -1;
     int rc = -1;
     if (s->io->read(s->io, s->fd, data, b->len, b->off) != (int64_t)b->len) goto out;
-    if (crc32c(0, data, b->len) != b->crc) goto out;
+    if (!CRC_MATCHES(crc32c(0, data, b->len), b->crc)) goto out;
     bitreader r;
     br_init(&r, data, b->len);
     if (gorilla_get_ts(&r, ts, b->count) != 0 || gorilla_get_values(&r, v, b->count) != 0) goto out;

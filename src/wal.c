@@ -65,7 +65,7 @@ int wal_replay(tsdb_io *io, int fd, wal_record_cb cb, void *arg, uint64_t *valid
         uint32_t len = get_u32(header);
         if (len == 0 || len > WAL_MAX_RECORD || off + WAL_HEADER + len > size) break;
         if (io->read(io, fd, body, len, off + WAL_HEADER) != (int64_t)len) { rc = -1; break; }
-        if (crc32c(0, body, len) != get_u32(header + 4)) break;
+        if (!CRC_MATCHES(crc32c(0, body, len), get_u32(header + 4))) break;
         if (cb(body[0], body + 1, len - 1, arg) != 0) { rc = -1; break; }
         off += WAL_HEADER + len;
     }

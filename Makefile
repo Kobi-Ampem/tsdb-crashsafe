@@ -37,6 +37,27 @@ build/san/%: tools/%.c $(SRC) $(wildcard include/*.h src/*.h) | build/san
 test: $(TESTBIN) build/san/crashtest
 	@set -e; for t in $(TESTBIN); do echo "== $$t"; $$t; done
 	build/san/crashtest --trials 300
+	@$(MAKE) --no-print-directory fuzz FUZZ_RUNS=3000
+
+# Fuzzing. `make fuzz` runs each target with the mutation driver under the sanitizers (gcc or
+# clang); `make libfuzzer CC=clang` builds real coverage-guided libFuzzer binaries.
+FUZZ := $(wildcard fuzz/fuzz_*.c)
+
+FUZZ_FLAGS := -DFUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+
+build/san/fuzz_%: fuzz/fuzz_%.c fuzz/driver.c $(SRC) $(wildcard src/*.h include/*.h) | build/san
+	@$(CC) $(SAN) $(WARN) $(FUZZ_FLAGS) $(INC) $< fuzz/driver.c $(SRC) -o $@ -lm
+
+build/libfuzzer/fuzz_%: fuzz/fuzz_%.c $(SRC) $(wildcard src/*.h include/*.h)
+	@mkdir -p build/libfuzzer
+	$(CC) -g -O1 -fsanitize=fuzzer,address,undefined $(WARN) $(FUZZ_FLAGS) $(INC) $< $(SRC) -o $@ -lm
+
+FUZZ_RUNS ?= 20000
+.PHONY: fuzz libfuzzer
+fuzz: $(FUZZ:fuzz/%.c=build/san/%)
+	@set -e; for t in $^; do $$t --runs $(FUZZ_RUNS); done
+
+libfuzzer: $(FUZZ:fuzz/%.c=build/libfuzzer/%)
 
 build/obj build/san:
 	mkdir -p $@
