@@ -63,3 +63,14 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
 - **Lesson.** Checksums protect against corruption, not against our own parsing mistakes; to
   fuzz the code behind them, fuzz builds must skip them. With checksums on, only 42 of 20,000
   mutated segments even reached the parser.
+
+## 24 Nov 2026: newer clang rejects the segment magic strings
+
+- **Symptom.** Compiling with clang 22 (through the `ziglang` package, since this laptop has
+  only gcc): `initializer-string for character array is too long, array size is 8 but
+  initializer has size 9` in `src/segment.c`, an error under `-Werror`. gcc 13 says nothing.
+- **Root cause.** `static const char HEAD_MAGIC[8] = "TSDBSEG1"` drops the string's terminating
+  NUL. Legal C and intended (only 8 bytes go to disk), but clang 21 and later warn about it.
+- **Fix.** Let the arrays include the NUL (`[]`); the code already copies and compares exactly
+  8 bytes. Checked warning-free with clang 22.
+- **Lesson.** Build with a second, newer compiler before CI does; warnings differ by version.

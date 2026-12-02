@@ -7,7 +7,8 @@
 #include "gorilla.h"
 #include "segment.h"
 
-static const char HEAD_MAGIC[8] = "TSDBSEG1", FOOT_MAGIC[8] = "TSDBEND1";
+/* 8-byte magic numbers; only the first 8 bytes (not the terminating NUL) go to disk. */
+static const char HEAD_MAGIC[] = "TSDBSEG1", FOOT_MAGIC[] = "TSDBEND1";
 
 /* Growable byte buffer for the names, index and footer sections. */
 typedef struct {
