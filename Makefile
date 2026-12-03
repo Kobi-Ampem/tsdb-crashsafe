@@ -39,6 +39,18 @@ test: $(TESTBIN) build/san/crashtest
 	build/san/crashtest --trials 300
 	@$(MAKE) --no-print-directory fuzz FUZZ_RUNS=3000
 
+# Benchmarks (not part of `all`: the SQLite baseline needs libsqlite3). Link against the
+# development library when it is installed, else the runtime library directly.
+SQLITE_LIB ?= $(if $(wildcard /usr/include/sqlite3.h),-lsqlite3,-l:libsqlite3.so.0)
+.PHONY: bench
+bench: build/bench build/bench_sqlite
+
+build/bench: bench/bench.c build/libtsdb.a
+	$(CC) $(CFLAGS) $(WARN) $(INC) $< build/libtsdb.a -o $@ -lm
+
+build/bench_sqlite: bench/bench_sqlite.c bench/sqlite_api.h
+	$(CC) $(CFLAGS) $(WARN) -Ibench $< -o $@ -lm $(SQLITE_LIB)
+
 # Fuzzing. `make fuzz` runs each target with the mutation driver under the sanitizers (gcc or
 # clang); `make libfuzzer CC=clang` builds real coverage-guided libFuzzer binaries.
 FUZZ := $(wildcard fuzz/fuzz_*.c)
