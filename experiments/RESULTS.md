@@ -126,3 +126,46 @@ its inputs being deleted. The planted bugs are still caught at the same rates as
 with them on, 99.8% of inputs stopped at the first check and the parsers behind it went
 untested. The libFuzzer runs in CI are the stronger test; these local runs are what this laptop
 can do with gcc alone.
+
+## 2026-11-24: benchmarks against SQLite
+
+- **Commands.** `make bench && build/bench && build/bench_sqlite`, run twice each (both runs
+  shown where they differ).
+- **Machine.** This laptop: NVMe SSD (WD PC SN740, 512 GB), ext4, gcc 13 with -O2. Data in the
+  project folder (`experiments/out/`), never in a RAM-backed directory, so syncs are real.
+- **Workload.** 10 series, 200,000 points each (2 million in all), one point per second, values
+  a random walk in 0.1 steps, written round-robin. Same generator and seed in both programs.
+- **SQLite setup.** 3.45.1, `points(series, ts, value, PRIMARY KEY(series, ts)) WITHOUT ROWID`,
+  `journal_mode=WAL`, `synchronous=FULL` (each commit durable, the same promise as `tsdb_sync`),
+  `INSERT OR REPLACE` (last write wins, as in tsdb).
+
+| measure | tsdb-crashsafe | SQLite |
+|---|---|---|
+| ingest, durable every 1,000 points | **1.00 to 1.09 M points/s** | 0.61 M points/s |
+| ingest, durable only at the end | **2.81 M points/s** | 1.49 to 1.50 M points/s (sync off) |
+| ingest, durable after every point (2,000 points) | 2,099 to 2,125 points/s | **2,831 to 2,845 points/s** |
+| storage on disk | **0.90 bytes per point** (compacted segment) | 23.24 bytes per point |
+| one hour of one series (3,600 points), median | **170 us** | 252 to 261 us |
+| same, 99th percentile | **197 to 212 us** | 317 to 601 us |
+| full scan of one series (200,000 points) | **9.0 to 9.2 ms** | 14.5 to 16.0 ms |
+| reopen after a crash, 64 MB WAL (2.2 M points) | 226 to 228 ms | not measured |
+
+Recovery against WAL size (tsdb): 1 MB in 3 to 4 ms, 16 MB in 53 to 55 ms, 64 MB in 226 to
+228 ms. Target was under 1 s for 64 MB: met.
+
+The WAL costs 29 bytes per point (8-byte header, type byte, 20-byte payload); compaction to
+segments brings that to 0.90 (about 1 bit per timestamp and 6.4 bits per value for this data).
+
+**History of these numbers.** The first runs (commit "feat(bench)") had recovery at 2,988 ms
+for 64 MB and a full scan at 25.1 ms, slower than SQLite's 14.8 ms. Both were fixed by the two
+perf commits (chunked WAL replay; merging sorted sources instead of sorting), see docs/LOG.md.
+
+**Where SQLite wins, and why.** Durable single-point writes are about 25% slower in tsdb.
+A probe with raw system calls (2,000 x a 29-byte write then `fdatasync`, three runs) gave
+1,972 to 2,135 per second on a growing file and 4,189 to 4,585 on a preallocated one: each
+sync of a file that grows also has to commit its new size to the ext4 journal. tsdb's 2,100
+sits right at the growing-file limit. Preallocating the WAL would fix it, but writes would then
+overwrite preallocated space instead of appending, and faultfs models such changes as all-or-
+nothing, so torn writes there would go untested. Left as future work: the crash guarantee
+matters more here than single-write speed, and batching (one sync per batch) is 500 times faster
+anyway.
