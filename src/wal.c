@@ -53,23 +53,50 @@ int wal_close(wal_t *w) {
     return rc;
 }
 
+/* Replay reads the file in large chunks: one read per record pair (header, body) made 64 MB of
+ * WAL take 3.6 s to open (4.4 million reads); see docs/LOG.md. */
+#define REPLAY_CHUNK (1u << 20)
+
 int wal_replay(tsdb_io *io, int fd, wal_record_cb cb, void *arg, uint64_t *valid_end) {
     uint64_t size, off = 0;
     if (io->size(io, fd, &size) != 0) return -1;
-    uint8_t header[WAL_HEADER];
-    uint8_t *body = malloc(WAL_MAX_RECORD);
-    if (!body) return -1;
+    /* Room for one chunk plus the longest record, so any record fits after a refill. */
+    size_t cap = REPLAY_CHUNK + WAL_HEADER + WAL_MAX_RECORD;
+    uint8_t *buf = malloc(cap);
+    if (!buf) return -1;
+    uint64_t buf_off = 0;  /* file offset of buf[0] */
+    size_t have = 0;       /* bytes in buf */
     int rc = 0;
     while (off + WAL_HEADER <= size) {
-        if (io->read(io, fd, header, WAL_HEADER, off) != WAL_HEADER) { rc = -1; break; }
-        uint32_t len = get_u32(header);
-        if (len == 0 || len > WAL_MAX_RECORD || off + WAL_HEADER + len > size) break;
-        if (io->read(io, fd, body, len, off + WAL_HEADER) != (int64_t)len) { rc = -1; break; }
-        if (!CRC_MATCHES(crc32c(0, body, len), get_u32(header + 4))) break;
-        if (cb(body[0], body + 1, len - 1, arg) != 0) { rc = -1; break; }
+        /* Make sure the header, and then the whole record, are in the buffer. */
+        size_t need = WAL_HEADER;
+        for (int pass = 0; pass < 2; pass++) {
+            size_t at = (size_t)(off - buf_off);
+            if (at + need > have) {
+                memmove(buf, buf + at, have - at);
+                have -= at;
+                buf_off = off;
+                uint64_t left = size - (buf_off + have);
+                size_t want = cap - have < left ? cap - have : (size_t)left;
+                int64_t got = io->read(io, fd, buf + have, want, buf_off + have);
+                if (got < 0) { rc = -1; goto out; }
+                have += (size_t)got;
+            }
+            if (pass == 0) {
+                uint32_t len = get_u32(buf + (off - buf_off));
+                if (len == 0 || len > WAL_MAX_RECORD || off + WAL_HEADER + len > size) goto out;
+                need = WAL_HEADER + len;
+            }
+        }
+        const uint8_t *rec = buf + (off - buf_off);
+        uint32_t len = get_u32(rec);
+        if ((size_t)(off - buf_off) + WAL_HEADER + len > have) goto out;  /* short read: stop */
+        if (!CRC_MATCHES(crc32c(0, rec + WAL_HEADER, len), get_u32(rec + 4))) goto out;
+        if (cb(rec[WAL_HEADER], rec + WAL_HEADER + 1, len - 1, arg) != 0) { rc = -1; goto out; }
         off += WAL_HEADER + len;
     }
-    free(body);
+out:
+    free(buf);
     *valid_end = off;
     return rc;
 }

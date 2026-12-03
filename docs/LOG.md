@@ -74,3 +74,18 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
 - **Fix.** Let the arrays include the NUL (`[]`); the code already copies and compares exactly
   8 bytes. Checked warning-free with clang 22.
 - **Lesson.** Build with a second, newer compiler before CI does; warnings differ by version.
+
+## 24 Nov 2026: recovery missed its target, 3 s to open a 64 MB WAL
+
+- **Symptom.** The first benchmark run opened a 64 MB WAL (2.2 million points) in 2,988 ms,
+  against the one-pager's target of under 1 s. 16 MB took 743 ms.
+- **Root cause.** A counting I/O layer showed 4,413,794 reads for 2,206,896 records: replay read
+  each record's header and then its body with separate `pread` calls. The time went on system
+  calls, not on checking or decoding.
+- **Fix.** Replay reads 1 MB chunks into a buffer big enough for a chunk plus the longest
+  record, and parses records out of it, refilling when a record runs past the end. Same file
+  opened in 135 ms with 31 reads. New test `test_wal_chunks`: about 5 MB of records up to
+  200 KB, many straddling chunk boundaries, read back byte for byte, and a torn tail cut 5 MB
+  into the file.
+- **Lesson.** Count system calls before optimising anything else; a 27-fold gain came from
+  changing nothing about the data, only how it is read.
