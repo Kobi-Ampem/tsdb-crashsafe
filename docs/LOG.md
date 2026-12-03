@@ -89,3 +89,17 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
   into the file.
 - **Lesson.** Count system calls before optimising anything else; a 27-fold gain came from
   changing nothing about the data, only how it is read.
+
+## 24 Nov 2026: queries spent 82% of their time sorting (found against the SQLite baseline)
+
+- **Symptom.** In the first benchmarks a full scan of one series (200,000 points) took 25 ms
+  in tsdb against 15 ms in SQLite, although tsdb reads 26 times fewer bytes.
+- **Root cause.** No profiler was available (`perf_event_paranoid` is 4 on this laptop), so the
+  query was split with timers: decoding all blocks took 3.5 ms of 20.5 ms; the other 16.9 ms
+  went to copying every point into one buffer and sorting it with `qsort` to merge segments and
+  memory, although each source is already sorted.
+- **Fix.** A k-way merge of the sorted sources (at most max_segments + 1 of them), keeping the
+  newest source's value on equal timestamps. Same query: 3.0 ms. 2,000 crash trials, which
+  check last-write-wins with unique values, still pass.
+- **Lesson.** A baseline is useful mostly for the surprises it shows. Without the SQLite
+  numbers, 25 ms would have looked fine.
