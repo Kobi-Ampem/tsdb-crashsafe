@@ -145,6 +145,10 @@ int main(int argc, char **argv) {
         while (sqlite3_step(q) == SQLITE_ROW) rows++;
         sqlite3_reset(q);
         lat[k] = (now() - t0) * 1e6;
+        if (rows != 3600) {
+            fprintf(stderr, "query returned %" PRIu64 " rows, expected 3600\n", rows);
+            return 1;
+        }
     }
     qsort(lat, Q, sizeof *lat, cmp_double);
     double t0 = now();
