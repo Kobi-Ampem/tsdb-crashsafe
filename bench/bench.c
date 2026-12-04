@@ -159,6 +159,10 @@ int main(int argc, char **argv) {
         double t0 = now();
         tsdb_query(db, id, start, start + 3599 * 1000, count_cb, &n);
         lat[q] = (now() - t0) * 1e6;
+        if (n != 3600) {
+            fprintf(stderr, "query returned %" PRIu64 " points, expected 3600\n", n);
+            return 1;
+        }
     }
     qsort(lat, Q, sizeof *lat, cmp_double);
     uint64_t all = 0;
