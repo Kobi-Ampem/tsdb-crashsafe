@@ -17,6 +17,10 @@ jobs:
         run: make test CC=${{ matrix.cc }}
       - name: Optimised build and 2,000 crash trials
         run: make CC=${{ matrix.cc }} && build/crashtest --trials 2000 --seed 100000
+      - name: Benchmarks build (against the system SQLite) and run small
+        run: |
+          make bench CC=${{ matrix.cc }}
+          build/bench --points 100000 && build/bench_sqlite --points 100000
 
   fuzz:
     runs-on: ubuntu-latest
