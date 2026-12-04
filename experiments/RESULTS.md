@@ -169,3 +169,25 @@ overwrite preallocated space instead of appending, and faultfs models such chang
 nothing, so torn writes there would go untested. Left as future work: the crash guarantee
 matters more here than single-write speed, and batching (one sync per batch) is 500 times faster
 anyway.
+
+## 2026-11-24: final crash run on fresh seeds
+
+- **Command.** `make && build/crashtest --trials 10000 --seed 5000000`.
+- **Engine.** As of "perf(query)" and later: chunked WAL replay and merged queries included.
+  (Later commits change only the daemon and documents, not the storage engine.) Seeds 5,000,000
+  to 5,009,999 were never used for any earlier run or decision.
+
+| measure | result |
+|---|---|
+| trials failed | **0 / 10,000** |
+| acknowledged points checked | 5,116,153 |
+| trials with a torn WAL tail cut off | 3,705 |
+| trials recovered with segments | 3,546 |
+| trials with a compacted segment | 1,592 |
+| power cut mid-flush or mid-compaction (half-written file left) | 555 |
+| power cut while a compaction deleted its inputs | 99 |
+| wall time | 24.6 s |
+
+**Across the storage engine's history:** every crash run in this file passed (2,000 trials
+WAL-only, 2,000 with flushes, 2,000 and 10,000 with compaction, 2,000 after the query rewrite,
+and these 10,000), and every planted durability bug was caught.
