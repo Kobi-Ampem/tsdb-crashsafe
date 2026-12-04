@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "faultfs.h"
 #include "server.h"
 #include "test.h"
 
@@ -63,6 +64,23 @@ int main(void) {
     CHECK(says(db, "", "ERR unknown command\n"));
     CHECK(says(db, "SYNC", "OK\n"));
     tsdb_close(db);
+
+    /* After an I/O error the handler reports that the database has stopped. */
+    {
+        faultfs *fs = faultfs_new();
+        tsdb_options fopt = {.io = faultfs_io(fs)};
+        tsdb_t *fdb = tsdb_open("/db", &fopt);
+        reply_t out = {0};
+        CHECK(server_handle(fdb, "PUT a 1 1", &out) == 0);
+        faultfs_cut_power_after(fs, faultfs_ops(fs) + 1);
+        CHECK(server_handle(fdb, "SYNC", &out) == 1);
+        CHECK(server_handle(fdb, "PUT a 2 2", &out) == 1);  /* refused: failed */
+        CHECK(strstr(out.buf, "ERR io\nERR failed") != NULL);
+        CHECK(server_handle(fdb, "PING", &out) == 0);
+        free(out.buf);
+        tsdb_close(fdb);
+        faultfs_free(fs);
+    }
 
     /* End to end: the server loop in a child process, on a real socket. */
     char sock[256];

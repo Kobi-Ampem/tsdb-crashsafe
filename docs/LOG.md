@@ -103,3 +103,16 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
   check last-write-wins with unique values, still pass.
 - **Lesson.** A baseline is useful mostly for the surprises it shows. Without the SQLite
   numbers, 25 ms would have looked fine.
+
+## 24 Nov 2026: tsdbd kept running a stopped database (found re-reading decision 0002)
+
+- **Symptom.** Decision 0002 said `tsdbd` exits after an I/O error so a supervisor restarts it.
+  Reading the server loop against it: after a failed sync the daemon replied `ERR` and kept
+  serving, while the database refused every write with `TSDB_EFAILED`. A sensor node would see
+  errors forever and nothing would run recovery.
+- **Fix.** `server_handle` returns 1 when a command hit `TSDB_EIO` or `TSDB_EFAILED`; the
+  server loop then closes its clients and returns an error, and `tsdbd` exits with status 1.
+  Test: a database on faultfs loses power during `SYNC`; the handler reports the stop for that
+  command and for the next write, while `PING` still answers.
+- **Lesson.** Check decision records against the code they describe; prose drifts from code in
+  both directions.

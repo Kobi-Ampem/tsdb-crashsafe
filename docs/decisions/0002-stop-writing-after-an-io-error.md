@@ -33,5 +33,6 @@ Option 3. Every I/O error sets `db->failed`; later calls return `TSDB_EFAILED`.
 ## Trade-off accepted
 
 A transient error (a brief USB hiccup) takes the database offline until the application
-reopens it. The application must handle `TSDB_EFAILED` by reopening; `tsdbd` exits with an error
-so a supervisor can restart it.
+reopens it. The application must handle `TSDB_EFAILED` by reopening; `tsdbd` replies with the
+error and then exits with status 1, so a supervisor (systemd, for example) restarts it and the
+restart runs recovery.

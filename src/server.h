@@ -18,7 +18,9 @@ typedef struct {
     size_t len, cap;
 } reply_t;
 
-/* Handles one command line (without its newline) and appends the reply to out. */
+/* Handles one command line (without its newline) and appends the reply to out. Returns 0,
+ * -1 if the reply could not be built, or 1 if the database hit an I/O error and has stopped
+ * (decision 0002): the server then exits so a supervisor can restart it, running recovery. */
 int server_handle(tsdb_t *db, const char *line, reply_t *out);
 
 /* Serves clients on the listening Unix socket listen_fd until *stop becomes non-zero. If
