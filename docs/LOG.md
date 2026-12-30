@@ -116,3 +116,27 @@ Real bugs (symptom, root cause, fix, lesson) and failed ideas (with numbers), ne
   command and for the next write, while `PING` still answers.
 - **Lesson.** Check decision records against the code they describe; prose drifts from code in
   both directions.
+
+## 30 Dec 2026: a block range that wraps round 64 bits passed the bounds check (found by libFuzzer in CI)
+
+- **Symptom.** The `fuzz` job failed on GitHub in five of the six runs from 2 to 4 December:
+  `libFuzzer: out-of-memory (malloc(4294967295))` in `segment_read_block`, called from the
+  segment fuzz target. The `test` jobs passed.
+- **Root cause.** `segment_open` checked each block with `b->off + b->len > names_off`. The
+  offset is 64 bits and comes from the file, so the sum can wrap: offset `0xFFFFFFFF00000021`
+  plus length `0xFFFFFFFF` is 32, which looks fine. The block was accepted and reading it asked
+  for 4 GB. Offset and length are neighbours in the index entry, so eight `0xFF` bytes written
+  across both are enough to produce it.
+- **Reachability.** Only an index whose checksum is valid but whose contents are wrong, as with
+  the id 0 bug: normal builds verify the checksum first. The read itself then failed, so the
+  harm was the huge allocation, not wrong data.
+- **Fix.** Compare without adding: `off > names_off || len > names_off - off`. `test_segment`
+  now writes five impossible ranges with a recomputed checksum; before the fix the two that wrap
+  were accepted. The WAL reader's similar sum is safe: its length is capped first and its offset
+  never passes the file size.
+- **Check.** libFuzzer (clang 18, on this laptop) on the old code: the same crash after 541,768
+  inputs. On the fixed code: 12,596,535 inputs in 240 s, no crash, and the old crashing input is
+  handled.
+- **Lesson.** Never add untrusted numbers inside a bounds check; subtract from the known limit.
+  The local mutation driver did not find this in 1,000,000 inputs, so the libFuzzer job is not
+  optional, and it was red for weeks before the failure was dealt with: look at CI after every push.

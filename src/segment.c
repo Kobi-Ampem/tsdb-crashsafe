@@ -178,8 +178,9 @@ int segment_open(tsdb_io *io, const char *path, segment_t *s) {
         b->off = get_u64(ix + 24);
         b->len = get_u32(ix + 32);
         b->crc = get_u32(ix + 36);
+        /* Subtract rather than add: off + len can wrap round 64 bits and look small. */
         if (b->count == 0 || b->count > SEG_BLOCK_POINTS || b->min_ts > b->max_ts ||
-            b->off < SEG_HEADER || b->off + b->len > names_off)
+            b->off < SEG_HEADER || b->off > names_off || b->len > names_off - b->off)
             goto bad;
     }
     s->nblocks = nblocks;
