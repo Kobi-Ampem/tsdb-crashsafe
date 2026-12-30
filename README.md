@@ -21,7 +21,7 @@ and tests it hard: **once a sync returns, the data survives a power cut.**
 | one-hour range query (3,600 points) | **170 us** median (SQLite: 252 us) |
 | recovery after a crash, 64 MB WAL | **226 ms** (target: under 1 s) |
 | durable ingest, sync after every point | 2,100 points/s (SQLite: 2,840, see below) |
-| fuzzing | 6 M segment and 0.4 M WAL inputs locally, libFuzzer in CI; one bug found and fixed |
+| fuzzing | 6 M segment and 0.4 M WAL inputs locally, libFuzzer in CI; two bugs found and fixed |
 
 Measured on a laptop with an NVMe SSD and ext4. Every run, with settings and failures, is in
 [`experiments/RESULTS.md`](experiments/RESULTS.md).
@@ -77,6 +77,9 @@ Every real bug and failed idea is in [`docs/LOG.md`](docs/LOG.md). The main ones
 - **An out-of-bounds read, found by fuzzing**, but only after fuzz builds skipped checksums:
   with them on, 99.8% of mutated inputs stopped at the first check. A series record with id 0
   read `series[-1]`.
+- **A bounds check that could overflow, found by libFuzzer in CI**: a block's offset plus length
+  wrapped round 64 bits, so a bad index entry led to a 4 GB allocation. The local mutation driver
+  missed it in 1,000,000 inputs.
 - **The crash harness had a blind spot**: a planted bug (leaving a torn tail in place) was
   caught 0 times in 300 trials, because the harness never checked writes made after recovery.
 - **Recovery missed its target**: 3.0 s for a 64 MB WAL, from 4.4 million read calls. Reading in

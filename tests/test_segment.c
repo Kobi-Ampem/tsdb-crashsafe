@@ -3,6 +3,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "codec.h"
+#include "crc32c.h"
 #include "segment.h"
 #include "test.h"
 
@@ -18,6 +20,30 @@ static void patch_byte(uint64_t off, uint8_t mask) {
     io->read(io, fd, all, size, 0);
     io->close(io, fd);
     all[off] ^= mask;
+    unlink(final);
+    io->open(io, final, 1, &fd);
+    io->append(io, fd, all, size);
+    io->close(io, fd);
+    free(all);
+}
+
+/* Overwrites the offset and length of index entry i and recomputes the file's checksum, so only
+ * the bounds check stands between the bad entry and the reader. */
+static void patch_block_range(uint32_t i, uint64_t off, uint32_t len) {
+    tsdb_io *io = tsdb_io_posix();
+    int fd;
+    io->open(io, final, 0, &fd);
+    uint64_t size;
+    io->size(io, fd, &size);
+    uint8_t *all = malloc(size);
+    io->read(io, fd, all, size, 0);
+    io->close(io, fd);
+    uint8_t *footer = all + size - SEG_FOOTER;
+    uint64_t names_off = get_u64(footer), index_off = get_u64(footer + 8);
+    uint8_t *entry = all + index_off + (uint64_t)i * SEG_INDEX_ENTRY;
+    put_u64(entry + 24, off);
+    put_u32(entry + 32, len);
+    put_u32(footer + 20, crc32c(crc32c(0, all, SEG_HEADER), all + names_off, size - SEG_FOOTER - names_off));
     unlink(final);
     io->open(io, final, 1, &fd);
     io->append(io, fd, all, size);
@@ -80,6 +106,30 @@ int main(void) {
         patch_byte(spots[i], 0x01);
     }
     CHECK(segment_open(io, final, &s) == 0);
+    segment_close(&s);
+
+    /* A block range outside the data area is rejected even when the checksum is valid, including
+     * offsets so large that offset + length wraps round to a small number. */
+    CHECK(segment_open(io, final, &s) == 0);
+    uint64_t good_off = s.blocks[1].off, data_end = s.blocks[3].off + s.blocks[3].len;
+    uint32_t good_len = s.blocks[1].len;
+    segment_close(&s);
+    struct { uint64_t off; uint32_t len; } ranges[] = {
+        {0xFFFFFFFF00000021u, 0xFFFFFFFFu},  /* wraps to 32; the shape libFuzzer found */
+        {UINT64_MAX, 1},                     /* wraps to 0 */
+        {good_off, 0xFFFFFFFFu},             /* too long, no wrap */
+        {data_end, 1},                       /* one byte past the end */
+        {data_end + 1, 0},                   /* starts past the end */
+    };
+    for (size_t i = 0; i < sizeof ranges / sizeof *ranges; i++) {
+        patch_block_range(1, ranges[i].off, ranges[i].len);
+        int opened = segment_open(io, final, &s) == 0;
+        CHECK(!opened);
+        if (opened) segment_close(&s);
+    }
+    patch_block_range(1, good_off, good_len);  /* undo; also shows the patching itself is sound */
+    CHECK(segment_open(io, final, &s) == 0);
+    CHECK(segment_read_block(&s, 1, ts, v) == 0);
     segment_close(&s);
 
     /* A truncated file is rejected. */
